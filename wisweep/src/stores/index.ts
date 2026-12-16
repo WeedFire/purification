@@ -11,6 +11,7 @@ import type {
   FavoritePath,
   ClassificationRule,
   DiskSpaceInfo,
+  DiskCleanupAnalysis,
 } from '../types';
 
 interface AppState {
@@ -33,9 +34,28 @@ interface AppState {
   // 数据
   favoritePaths: FavoritePath[];
   rules: ClassificationRule[];
-  
+
+  // 磁盘清理
+  diskAnalysis: DiskCleanupAnalysis | null;
+  isAnalyzingDisk: boolean;
+  diskAnalysisError: string | null;
+  selectedDiskTargets: Set<string>;
+
   // UI 状态
-  activeTab: 'scan' | 'result' | 'empty-folders' | 'history' | 'settings';
+  activeTab:
+    | 'disk-cleanup'
+    | 'fragments'
+    | 'privacy'
+    | 'large-files'
+    | 'duplicates'
+    | 'wechat'
+    | 'qq'
+    | 'shredder'
+    | 'scan'
+    | 'result'
+    | 'empty-folders'
+    | 'history'
+    | 'settings';
   selectedFiles: Set<string>;
   
   // Actions
@@ -61,6 +81,14 @@ interface AppState {
   removeFromScanResult: (paths: string[]) => void;
   removeEmptyFolders: (paths: string[]) => void;
   
+  // 磁盘清理操作
+  analyzeDiskCleanup: (drive?: string) => Promise<void>;
+  toggleDiskTarget: (id: string) => void;
+  selectDiskTargets: (ids: string[]) => void;
+  clearDiskTargetSelection: () => void;
+  cleanupDiskTargets: (mode: CleanupMode) => Promise<CleanupResult>;
+  removeDiskTargets: (paths: string[]) => void;
+
   // 文件操作
   openFileLocation: (path: string) => Promise<void>;
   openFolder: (path: string) => Promise<void>;
@@ -105,6 +133,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   cleanupMode: 'recycle_bin',
   favoritePaths: [],
   rules: [],
+  diskAnalysis: null,
+  isAnalyzingDisk: false,
+  diskAnalysisError: null,
+  selectedDiskTargets: new Set(),
   activeTab: 'scan',
   selectedFiles: new Set(),
   
@@ -255,7 +287,89 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
     };
   }),
-  
+
+  // 磁盘清理操作
+  analyzeDiskCleanup: async (drive) => {
+    set({ isAnalyzingDisk: true, diskAnalysisError: null, selectedDiskTargets: new Set() });
+    try {
+      const analysis = await invoke<DiskCleanupAnalysis>('analyze_disk_cleanup', {
+        drive: drive ?? null,
+      });
+      const recommended = analysis.targets
+        .filter(t => t.recommended)
+        .map(t => t.id);
+      set({
+        diskAnalysis: analysis,
+        selectedDiskTargets: new Set(recommended),
+        isAnalyzingDisk: false,
+      });
+    } catch (error) {
+      set({ isAnalyzingDisk: false, diskAnalysisError: String(error) });
+      throw error;
+    }
+  },
+
+  toggleDiskTarget: (id) => set((state) => {
+    const next = new Set(state.selectedDiskTargets);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return { selectedDiskTargets: next };
+  }),
+
+  selectDiskTargets: (ids) => set((state) => {
+    const next = new Set(state.selectedDiskTargets);
+    ids.forEach(id => next.add(id));
+    return { selectedDiskTargets: next };
+  }),
+
+  clearDiskTargetSelection: () => set({ selectedDiskTargets: new Set() }),
+
+  cleanupDiskTargets: async (mode) => {
+    const analysis = get().diskAnalysis;
+    if (!analysis) throw new Error('请先分析磁盘');
+    const targetIds = Array.from(get().selectedDiskTargets);
+    if (targetIds.length === 0) throw new Error('没有选择要清理的项目');
+
+    set({ isCleaning: true, cleanupProgress: null, cleanupResult: null });
+    try {
+      const result = await invoke<CleanupResult>('cleanup_disk_targets', {
+        analysisId: analysis.id,
+        targetIds,
+        mode,
+      });
+      set({ cleanupResult: result, isCleaning: false });
+      get().removeDiskTargets(result.success_items.map(item => item.path));
+      return result;
+    } catch (error) {
+      set({ isCleaning: false });
+      throw error;
+    }
+  },
+
+  removeDiskTargets: (paths) => set((state) => {
+    if (!state.diskAnalysis) return state;
+    const pathSet = new Set(paths);
+    const targets = state.diskAnalysis.targets
+      .map(target => ({
+        ...target,
+        paths: target.paths.filter(path => !pathSet.has(path)),
+      }))
+      .filter(target => target.paths.length > 0);
+    const total = targets.reduce((sum, target) => sum + target.size, 0);
+    const recommended = targets
+      .filter(target => target.recommended)
+      .reduce((sum, target) => sum + target.size, 0);
+    return {
+      diskAnalysis: {
+        ...state.diskAnalysis,
+        targets,
+        total_releasable_size: total,
+        recommended_size: recommended,
+      },
+      selectedDiskTargets: new Set(),
+    };
+  }),
+
   // 文件操作
   openFileLocation: async (path) => {
     await invoke('open_file_location', { path });

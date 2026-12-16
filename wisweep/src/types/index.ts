@@ -119,6 +119,163 @@ export interface DiskSpaceInfo {
   available_space: number;
 }
 
+// 磁盘清理：分析结果类型
+export type DiskTargetCategory = 'system' | 'software' | 'large_file';
+export type DiskTargetSection = 'recommended' | 'optional';
+export type DiskTargetAction = 'directory_contents' | 'exact_files';
+export type DiskTargetRisk = 'safe' | 'review';
+
+export interface DiskCleanupTarget {
+  id: string;
+  name: string;
+  category: DiskTargetCategory;
+  section: DiskTargetSection;
+  icon: string;
+  description: string;
+  paths: string[];
+  action: DiskTargetAction;
+  risk: DiskTargetRisk;
+  size: number;
+  file_count: number;
+  recommended: boolean;
+}
+
+export interface DiskCleanupAnalysis {
+  id: string;
+  drive: string;
+  drive_root: string;
+  disk: DiskSpaceInfo;
+  targets: DiskCleanupTarget[];
+  total_releasable_size: number;
+  recommended_size: number;
+  scanned_at: number;
+}
+
+// 大文件与重复文件专清
+export type FileToolCategory = 'video' | 'music' | 'document' | 'image' | 'archive' | 'installer' | 'other';
+
+export interface ToolFile {
+  id: string;
+  path: string;
+  name: string;
+  size: number;
+  modified_time: number;
+  category: FileToolCategory;
+  group_id: string | null;
+}
+
+export interface LargeFileAnalysis {
+  id: string;
+  files: ToolFile[];
+  total_size: number;
+}
+
+export interface DuplicateGroup {
+  id: string;
+  files: ToolFile[];
+  wasted_size: number;
+}
+
+export interface DuplicateAnalysis {
+  id: string;
+  groups: DuplicateGroup[];
+  total_wasted_size: number;
+  total_files: number;
+}
+
+export interface MoveResult {
+  moved_count: number;
+  failed_count: number;
+  moved_size: number;
+  failures: [string, string][];
+}
+
+// 微信 / QQ 专清
+export type MessengerKind = 'wechat' | 'qq';
+export type MessengerCategory = 'chat_video' | 'chat_image' | 'received_file' | 'cache' | 'log' | 'moments' | 'voice';
+
+export interface MessengerFile {
+  id: string;
+  path: string;
+  name: string;
+  size: number;
+  modified_time: number;
+  category: MessengerCategory;
+  group: string | null;
+}
+
+export interface MessengerAnalysis {
+  id: string;
+  kind: MessengerKind;
+  root: string;
+  files: MessengerFile[];
+  total_size: number;
+}
+
+// 隐私清理
+export type PrivacyCategoryId =
+  | 'sensitive_files' | 'other_sensitive' | 'finance' | 'shopping' | 'medical'
+  | 'adult' | 'passwords' | 'browser_history' | 'file_access' | 'system_traces' | 'usb_traces';
+
+export interface PrivacyItem {
+  id: string;
+  category: PrivacyCategoryId;
+  title: string;
+  detail: string;
+  path: string;
+  size: number;
+  modified_time: number;
+}
+
+export interface PrivacyAnalysis {
+  id: string;
+  items: PrivacyItem[];
+  total_count: number;
+}
+
+// 碎片清理
+export interface DriveFragmentInfo {
+  drive: string;
+  total_bytes: number;
+  used_bytes: number;
+  fragmented_files: number;
+  fragmented_size: number;
+  scanned_files: number;
+  fragmentation_rate: number;
+  heatmap: number[];
+  note?: string;
+}
+
+export interface FragmentAnalysis {
+  id: string;
+  drives: DriveFragmentInfo[];
+  note?: string;
+}
+
+// 文件粉碎
+export interface ShredderFile {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  modified_time: number;
+}
+
+export interface ShredderHistoryItem {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  shredded_time: number;
+  success: boolean;
+  error: string | null;
+}
+
+export interface ShredderState {
+  files: ShredderFile[];
+  history: ShredderHistoryItem[];
+}
+
 // 清理模式
 export type CleanupMode = 'recycle_bin' | 'permanent' | 'secure_wipe';
 
@@ -126,6 +283,40 @@ export const CleanupModeLabels: Record<CleanupMode, string> = {
   recycle_bin: '移至回收站',
   permanent: '永久删除',
   secure_wipe: '安全擦除',
+};
+
+export const FileToolCategoryLabels: Record<FileToolCategory, string> = {
+  video: '视频',
+  music: '音乐',
+  document: '文档',
+  image: '图片',
+  archive: '压缩包',
+  installer: '安装包',
+  other: '其他',
+};
+
+export const MessengerCategoryLabels: Record<MessengerCategory, string> = {
+  chat_video: '聊天视频',
+  chat_image: '聊天图片',
+  received_file: '接收文件',
+  cache: '缓存',
+  log: '日志',
+  moments: '朋友圈',
+  voice: '聊天语音',
+};
+
+export const PrivacyCategoryLabels: Record<PrivacyCategoryId, string> = {
+  sensitive_files: '文件敏感隐私',
+  other_sensitive: '其他敏感隐私',
+  finance: '财富安全隐私',
+  shopping: '网购痕迹',
+  medical: '医疗信息隐私',
+  adult: '成人敏感隐私',
+  passwords: '泄露帐号密码',
+  browser_history: '上网浏览历史',
+  file_access: '文件访问记录',
+  system_traces: '系统使用痕迹',
+  usb_traces: 'USB 使用痕迹',
 };
 
 // 清理结果

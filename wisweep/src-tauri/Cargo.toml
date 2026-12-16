@@ -38,7 +38,7 @@ sysinfo = "0.33"
 time = ">=0.3.35, <0.3.36"
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["winbase", "fileapi", "handleapi", "winnt", "processthreadsapi", "restartmanager", "errhandlingapi", "shellapi"] }
+winapi = { version = "0.3", features = ["winbase", "fileapi", "handleapi", "winnt", "processthreadsapi", "restartmanager", "errhandlingapi", "shellapi", "winioctl", "ioapiset", "ntdef", "minwindef"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

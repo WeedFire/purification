@@ -6,6 +6,12 @@ pub mod scanner;
 pub mod classifier;
 pub mod cleaner;
 pub mod database;
+pub mod disk_cleanup;
+pub mod file_tools;
+pub mod fragment;
+pub mod messenger;
+pub mod privacy;
+pub mod shredder;
 pub mod utils;
 
 use std::path::{Path, PathBuf};
@@ -17,8 +23,13 @@ use uuid::Uuid;
 use models::*;
 use scanner::{FileScanner, EmptyFolderDetector, ScanProgressSnapshot};
 use classifier::FileClassifier;
-use cleaner::FileCleaner;
+use cleaner::{CleanupProgressTracker, FileCleaner};
 use database::{Database, ScanHistoryRecord, CleanupLogRecord};
+use disk_cleanup::DiskCleanupAnalysis;
+use file_tools::{DuplicateAnalysis, LargeFileAnalysis, ToolFile};
+use fragment::FragmentAnalysis;
+use messenger::MessengerAnalysis;
+use privacy::PrivacyAnalysis;
 use utils::{open_file_in_explorer, open_directory, get_app_data_dir};
 
 /// 应用状态
@@ -28,6 +39,12 @@ pub struct AppState {
     pub cleaner: RwLock<Option<Arc<FileCleaner>>>,
     pub database: Mutex<Option<Database>>,
     pub current_scan_result: Arc<RwLock<Option<ScanResult>>>,
+    pub disk_cleanup_analysis: Arc<RwLock<Option<DiskCleanupAnalysis>>>,
+    pub large_file_analysis: Arc<RwLock<Option<LargeFileAnalysis>>>,
+    pub duplicate_analysis: Arc<RwLock<Option<DuplicateAnalysis>>>,
+    pub messenger_analysis: Arc<RwLock<Option<MessengerAnalysis>>>,
+    pub privacy_analysis: Arc<RwLock<Option<PrivacyAnalysis>>>,
+    pub fragment_analysis: Arc<RwLock<Option<FragmentAnalysis>>>,
 }
 
 impl Default for AppState {
@@ -38,8 +55,28 @@ impl Default for AppState {
             cleaner: RwLock::new(None),
             database: Mutex::new(None),
             current_scan_result: Arc::new(RwLock::new(None)),
+            disk_cleanup_analysis: Arc::new(RwLock::new(None)),
+            large_file_analysis: Arc::new(RwLock::new(None)),
+            duplicate_analysis: Arc::new(RwLock::new(None)),
+            messenger_analysis: Arc::new(RwLock::new(None)),
+            privacy_analysis: Arc::new(RwLock::new(None)),
+            fragment_analysis: Arc::new(RwLock::new(None)),
         }
     }
+}
+
+/// 启动清理进度事件推送任务。
+fn start_cleanup_progress_task(app: tauri::AppHandle, progress: Arc<CleanupProgressTracker>) {
+    tokio::spawn(async move {
+        loop {
+            let snapshot = progress.get_progress();
+            if !snapshot.is_cleaning {
+                break;
+            }
+            app.emit("cleanup-progress", snapshot).ok();
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+    });
 }
 
 // ==================== 扫描相关命令 ====================
@@ -373,6 +410,385 @@ fn get_disk_space(path: String) -> Result<DiskSpaceInfo, String> {
     scanner::get_disk_space(&path).ok_or_else(|| "无法获取磁盘空间信息".to_string())
 }
 
+// ==================== 磁盘清理命令 ====================
+
+#[tauri::command]
+async fn analyze_disk_cleanup(
+    drive: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<DiskCleanupAnalysis, String> {
+    let analysis = tokio::task::spawn_blocking(move || disk_cleanup::analyze(drive.as_deref()))
+        .await
+        .map_err(|e| format!("分析任务失败: {}", e))??;
+
+    *state.disk_cleanup_analysis.write() = Some(analysis.clone());
+    Ok(analysis)
+}
+
+#[tauri::command]
+async fn cleanup_disk_targets(
+    analysis_id: String,
+    target_ids: Vec<String>,
+    mode: CleanupMode,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<CleanupResult, String> {
+    let analysis = state
+        .disk_cleanup_analysis
+        .read()
+        .clone()
+        .ok_or_else(|| "请先分析磁盘".to_string())?;
+    if analysis.id != analysis_id {
+        return Err("分析结果已过期，请重新分析".to_string());
+    }
+    if target_ids.is_empty() {
+        return Err("没有选择要清理的项目".to_string());
+    }
+
+    let cleaner = Arc::new(FileCleaner::new());
+    let progress = cleaner.progress_tracker();
+    *state.cleaner.write() = Some(Arc::clone(&cleaner));
+
+    let app_handle = app.clone();
+    let progress_for_events = Arc::clone(&progress);
+    tokio::spawn(async move {
+        loop {
+            let snapshot = progress_for_events.get_progress();
+            if !snapshot.is_cleaning {
+                break;
+            }
+            app_handle.emit("cleanup-progress", snapshot).ok();
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+    });
+
+    let result = tokio::task::spawn_blocking(move || {
+        disk_cleanup::cleanup_targets(&analysis, &target_ids, mode, &progress)
+    })
+    .await
+    .map_err(|e| format!("清理任务失败: {}", e))?;
+
+    Ok(result)
+}
+
+#[tauri::command]
+async fn move_disk_targets(
+    analysis_id: String,
+    target_ids: Vec<String>,
+    target_dir: String,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<file_tools::MoveResult, String> {
+    let analysis = state
+        .disk_cleanup_analysis
+        .read()
+        .clone()
+        .ok_or_else(|| "请先分析磁盘".to_string())?;
+    if analysis.id != analysis_id {
+        return Err("分析结果已过期，请重新分析".to_string());
+    }
+
+    let selected: std::collections::HashSet<&str> =
+        target_ids.iter().map(|id| id.as_str()).collect();
+    let mut files = Vec::new();
+    for target in analysis.targets.iter().filter(|t| selected.contains(t.id.as_str())) {
+        for path_str in &target.paths {
+            let path = PathBuf::from(path_str);
+            match target.action {
+                disk_cleanup::DiskTargetAction::ExactFiles => {
+                    if path.is_file() {
+                        files.push(tool_file_from_path(&path));
+                    }
+                }
+                disk_cleanup::DiskTargetAction::DirectoryContents => {
+                    for entry in walkdir::WalkDir::new(&path)
+                        .follow_links(false)
+                        .max_depth(6)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if entry.file_type().is_file() {
+                            files.push(tool_file_from_path(&entry.path()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if files.is_empty() {
+        return Err("所选项目没有可搬移的文件".to_string());
+    }
+
+    let progress = Arc::new(CleanupProgressTracker::new());
+    start_cleanup_progress_task(app.clone(), Arc::clone(&progress));
+    tokio::task::spawn_blocking(move || {
+        file_tools::move_tool_files(&files, &target_dir, &progress)
+    })
+    .await
+    .map_err(|e| format!("搬移任务失败: {}", e))?
+}
+
+fn tool_file_from_path(path: &Path) -> ToolFile {
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let modified_time = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+    ToolFile {
+        id: format!("disk-{}", path.to_string_lossy()),
+        path: path.to_string_lossy().to_string(),
+        name,
+        size,
+        modified_time,
+        category: file_tools::FileToolCategory::Other,
+        group_id: None,
+    }
+}
+
+// ==================== 大文件 / 重复文件命令 ====================
+
+fn trusted_tool_files(state: &AppState, requested: &[ToolFile]) -> Vec<ToolFile> {
+    let ids: Vec<String> = requested.iter().map(|f| f.id.clone()).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+
+    if let Some(analysis) = state.large_file_analysis.read().as_ref() {
+        for file in &analysis.files {
+            if ids.contains(&file.id) && seen.insert(file.id.clone()) {
+                result.push(file.clone());
+            }
+        }
+    }
+    if let Some(analysis) = state.duplicate_analysis.read().as_ref() {
+        for group in &analysis.groups {
+            for file in &group.files {
+                if ids.contains(&file.id) && seen.insert(file.id.clone()) {
+                    result.push(file.clone());
+                }
+            }
+        }
+    }
+    result
+}
+
+#[tauri::command]
+async fn analyze_large_files(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<LargeFileAnalysis, String> {
+    let analysis = tokio::task::spawn_blocking(move || file_tools::analyze_large_files(paths))
+        .await
+        .map_err(|e| format!("分析任务失败: {}", e))??;
+    *state.large_file_analysis.write() = Some(analysis.clone());
+    Ok(analysis)
+}
+
+#[tauri::command]
+async fn analyze_duplicates(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<DuplicateAnalysis, String> {
+    let analysis = tokio::task::spawn_blocking(move || file_tools::analyze_duplicates(paths))
+        .await
+        .map_err(|e| format!("分析任务失败: {}", e))??;
+    *state.duplicate_analysis.write() = Some(analysis.clone());
+    Ok(analysis)
+}
+
+#[tauri::command]
+async fn delete_tool_files(
+    files: Vec<ToolFile>,
+    mode: CleanupMode,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<CleanupResult, String> {
+    let trusted = trusted_tool_files(&state, &files);
+    if trusted.is_empty() {
+        return Err("文件不在有效分析结果中，请重新分析".to_string());
+    }
+    let progress = Arc::new(CleanupProgressTracker::new());
+    start_cleanup_progress_task(app.clone(), Arc::clone(&progress));
+    let result = tokio::task::spawn_blocking(move || {
+        file_tools::delete_tool_files(&trusted, mode, &progress)
+    })
+    .await
+    .map_err(|e| format!("清理任务失败: {}", e))?;
+    Ok(result)
+}
+
+#[tauri::command]
+async fn move_tool_files(
+    files: Vec<ToolFile>,
+    target_dir: String,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<file_tools::MoveResult, String> {
+    let trusted = trusted_tool_files(&state, &files);
+    if trusted.is_empty() {
+        return Err("文件不在有效分析结果中，请重新分析".to_string());
+    }
+    let progress = Arc::new(CleanupProgressTracker::new());
+    start_cleanup_progress_task(app.clone(), Arc::clone(&progress));
+    tokio::task::spawn_blocking(move || {
+        file_tools::move_tool_files(&trusted, &target_dir, &progress)
+    })
+    .await
+    .map_err(|e| format!("搬移任务失败: {}", e))?
+}
+
+// ==================== 微信 / QQ 专清命令 ====================
+
+#[tauri::command]
+async fn analyze_messenger(
+    kind: messenger::MessengerKind,
+    state: State<'_, AppState>,
+) -> Result<MessengerAnalysis, String> {
+    let analysis = tokio::task::spawn_blocking(move || messenger::analyze(kind))
+        .await
+        .map_err(|e| format!("分析任务失败: {}", e))??;
+    *state.messenger_analysis.write() = Some(analysis.clone());
+    Ok(analysis)
+}
+
+#[tauri::command]
+async fn cleanup_messenger_files(
+    files: Vec<messenger::MessengerFile>,
+    mode: CleanupMode,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<CleanupResult, String> {
+    let ids: Vec<String> = files.iter().map(|f| f.id.clone()).collect();
+    let trusted: Vec<messenger::MessengerFile> = state
+        .messenger_analysis
+        .read()
+        .as_ref()
+        .map(|analysis| {
+            analysis
+                .files
+                .iter()
+                .filter(|f| ids.contains(&f.id))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if trusted.is_empty() {
+        return Err("文件不在有效分析结果中，请重新分析".to_string());
+    }
+    let progress = Arc::new(CleanupProgressTracker::new());
+    start_cleanup_progress_task(app.clone(), Arc::clone(&progress));
+    Ok(tokio::task::spawn_blocking(move || messenger::cleanup(&trusted, mode, &progress))
+        .await
+        .map_err(|e| format!("清理任务失败: {}", e))?)
+}
+
+// ==================== 隐私清理命令 ====================
+
+#[tauri::command]
+async fn analyze_privacy(state: State<'_, AppState>) -> Result<PrivacyAnalysis, String> {
+    let analysis = tokio::task::spawn_blocking(privacy::analyze)
+        .await
+        .map_err(|e| format!("分析任务失败: {}", e))??;
+    *state.privacy_analysis.write() = Some(analysis.clone());
+    Ok(analysis)
+}
+
+#[tauri::command]
+async fn cleanup_privacy_items(
+    files: Vec<privacy::PrivacyItem>,
+    mode: CleanupMode,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<CleanupResult, String> {
+    let ids: Vec<String> = files.iter().map(|f| f.id.clone()).collect();
+    let trusted: Vec<privacy::PrivacyItem> = state
+        .privacy_analysis
+        .read()
+        .as_ref()
+        .map(|analysis| {
+            analysis
+                .items
+                .iter()
+                .filter(|f| ids.contains(&f.id))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if trusted.is_empty() {
+        return Err("项目不在有效分析结果中，请重新分析".to_string());
+    }
+    let progress = Arc::new(CleanupProgressTracker::new());
+    start_cleanup_progress_task(app.clone(), Arc::clone(&progress));
+    Ok(tokio::task::spawn_blocking(move || privacy::cleanup(&trusted, mode, &progress))
+        .await
+        .map_err(|e| format!("清理任务失败: {}", e))?)
+}
+
+// ==================== 碎片清理命令 ====================
+
+#[tauri::command]
+async fn analyze_fragments(state: State<'_, AppState>) -> Result<FragmentAnalysis, String> {
+    let analysis = tokio::task::spawn_blocking(fragment::analyze)
+        .await
+        .map_err(|e| format!("分析任务失败: {}", e))?;
+    *state.fragment_analysis.write() = Some(analysis.clone());
+    Ok(analysis)
+}
+
+#[tauri::command]
+async fn defrag_drive(drive: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || fragment::defrag_drive(&drive))
+        .await
+        .map_err(|e| format!("整理任务失败: {}", e))?
+}
+
+// ==================== 文件粉碎命令 ====================
+
+#[tauri::command]
+async fn load_shredder() -> Result<shredder::ShredderState, String> {
+    Ok(tokio::task::spawn_blocking(shredder::load)
+        .await
+        .map_err(|e| format!("读取粉碎列表失败: {}", e))?)
+}
+
+#[tauri::command]
+async fn add_shredder_paths(paths: Vec<String>) -> Result<shredder::ShredderState, String> {
+    tokio::task::spawn_blocking(move || shredder::add_paths(paths))
+        .await
+        .map_err(|e| format!("添加任务失败: {}", e))?
+}
+
+#[tauri::command]
+async fn remove_shredder_path(id: String) -> Result<shredder::ShredderState, String> {
+    tokio::task::spawn_blocking(move || shredder::remove_path(&id))
+        .await
+        .map_err(|e| format!("移除任务失败: {}", e))?
+}
+
+#[tauri::command]
+async fn clear_shredder_history() -> Result<shredder::ShredderState, String> {
+    tokio::task::spawn_blocking(shredder::clear_history)
+        .await
+        .map_err(|e| format!("清空历史失败: {}", e))?
+}
+
+#[tauri::command]
+async fn shred_files(
+    ids: Vec<String>,
+    app: tauri::AppHandle,
+) -> Result<(shredder::ShredderState, u64, u64), String> {
+    let progress = Arc::new(CleanupProgressTracker::new());
+    start_cleanup_progress_task(app.clone(), Arc::clone(&progress));
+    tokio::task::spawn_blocking(move || shredder::shred(ids, &progress))
+        .await
+        .map_err(|e| format!("粉碎任务失败: {}", e))?
+}
+
 // ==================== 扫描历史命令 ====================
 
 #[tauri::command]
@@ -574,6 +990,24 @@ pub fn run() {
             open_file_location,
             open_folder,
             get_disk_space,
+            analyze_disk_cleanup,
+            cleanup_disk_targets,
+            move_disk_targets,
+            analyze_large_files,
+            analyze_duplicates,
+            delete_tool_files,
+            move_tool_files,
+            analyze_messenger,
+            cleanup_messenger_files,
+            analyze_privacy,
+            cleanup_privacy_items,
+            analyze_fragments,
+            defrag_drive,
+            load_shredder,
+            add_shredder_paths,
+            remove_shredder_path,
+            clear_shredder_history,
+            shred_files,
             add_favorite_path,
             remove_favorite_path,
             get_favorite_paths,

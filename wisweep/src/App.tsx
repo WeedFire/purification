@@ -1,6 +1,15 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useAppStore } from './stores';
 import { Sidebar } from './components/common';
+import { DiskCleanupPage } from './components/disk-cleanup';
+import {
+  DuplicatesPage,
+  FragmentsPage,
+  LargeFilesPage,
+  MessengerPage,
+  PrivacyPage,
+  ShredderPage,
+} from './components/tools';
 import { ScanPage, ResultPage, CleanupDialog, CleanupProgress } from './components/scan';
 import { EmptyFoldersPage } from './components/empty-folders';
 import { HistoryPage } from './components/history';
@@ -46,6 +55,22 @@ function App() {
   
   const renderContent = () => {
     switch (activeTab) {
+      case 'disk-cleanup':
+        return <DiskCleanupPage />;
+      case 'fragments':
+        return <FragmentsPage />;
+      case 'privacy':
+        return <PrivacyPage />;
+      case 'large-files':
+        return <LargeFilesPage />;
+      case 'duplicates':
+        return <DuplicatesPage />;
+      case 'wechat':
+        return <MessengerPage kind="wechat" />;
+      case 'qq':
+        return <MessengerPage kind="qq" />;
+      case 'shredder':
+        return <ShredderPage />;
       case 'scan':
         return <ScanPage />;
       case 'result':
