@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
@@ -24,6 +24,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
+import { usePathContextMenu } from '../common';
 import { useAppStore } from '../../stores';
 import type { DiskCleanupTarget, DiskTargetCategory, MoveResult } from '../../types';
 import { formatSize } from '../../utils/format';
@@ -114,6 +115,7 @@ export function DiskCleanupPage() {
     cleanupDiskTargets,
     setActiveTab,
   } = useAppStore();
+  const { openMenu, contextMenu } = usePathContextMenu();
 
   const [module, setModule] = useState<ModuleKey>('all');
   const [category, setCategory] = useState<DiskTargetCategory | 'all'>('all');
@@ -362,7 +364,7 @@ export function DiskCleanupPage() {
               清空选择
             </button>
             <span className="selection-summary">
-              已选 {selectedTargets.length} 项 / {formatSize(selectedSize)}
+              已选 {selectedTargets.length} 项 / {formatSize(selectedSize)} · 右键打开路径
             </span>
           </div>
           <div className="toolbar-right">
@@ -407,6 +409,7 @@ export function DiskCleanupPage() {
             targets={recommendedTargets}
             selected={selectedDiskTargets}
             onToggle={toggleDiskTarget}
+            onOpenMenu={openMenu}
           />
           <TargetSection
             title="请确认清理"
@@ -414,6 +417,7 @@ export function DiskCleanupPage() {
             targets={optionalTargets}
             selected={selectedDiskTargets}
             onToggle={toggleDiskTarget}
+            onOpenMenu={openMenu}
           />
           {visibleTargets.length === 0 && !isAnalyzingDisk && (
             <div className="no-targets">
@@ -431,6 +435,7 @@ export function DiskCleanupPage() {
           </div>
         </div>
       </section>
+      {contextMenu}
     </div>
   );
 }
@@ -441,9 +446,10 @@ interface TargetSectionProps {
   targets: DiskCleanupTarget[];
   selected: Set<string>;
   onToggle: (id: string) => void;
+  onOpenMenu: (event: ReactMouseEvent, paths: string[]) => void;
 }
 
-function TargetSection({ title, hint, targets, selected, onToggle }: TargetSectionProps) {
+function TargetSection({ title, hint, targets, selected, onToggle, onOpenMenu }: TargetSectionProps) {
   if (targets.length === 0) return null;
 
   return (
@@ -463,6 +469,7 @@ function TargetSection({ title, hint, targets, selected, onToggle }: TargetSecti
               type="button"
               className={`target-card ${isSelected ? 'selected' : ''} risk-${target.risk}`}
               onClick={() => onToggle(target.id)}
+              onContextMenu={event => onOpenMenu(event, target.paths)}
               title={target.paths.join('\n')}
               aria-pressed={isSelected}
             >

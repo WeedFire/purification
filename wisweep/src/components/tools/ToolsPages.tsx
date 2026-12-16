@@ -15,6 +15,7 @@ import {
   Trash2,
   Video,
 } from 'lucide-react';
+import { usePathContextMenu } from '../common';
 import { useAppStore } from '../../stores';
 import {
   FileToolCategoryLabels,
@@ -75,6 +76,7 @@ function EmptyHint({ text }: { text: string }) {
 
 export function LargeFilesPage() {
   const { cleanupMode } = useAppStore();
+  const { openMenu, contextMenu } = usePathContextMenu();
   const [analysis, setAnalysis] = useState<LargeFileAnalysis | null>(null);
   const [pathsText, setPathsText] = useState('');
   const [category, setCategory] = useState<'all' | FileToolCategory>('all');
@@ -182,7 +184,7 @@ export function LargeFilesPage() {
             const next = new Set(selected);
             if (next.has(file.id)) next.delete(file.id); else next.add(file.id);
             setSelected(next);
-          }}>
+          }} onContextMenu={event => openMenu(event, [file.path])}>
             <span>{selected.has(file.id) ? <CheckSquare size={16} /> : <Square size={16} />}</span>
             <span className="path-cell" title={file.path}>{file.name}<small>{file.path}</small></span>
             <span className="size-cell">{formatSize(file.size)}</span>
@@ -191,7 +193,8 @@ export function LargeFilesPage() {
           </div>
         ))}
       </div>
-      <div className="tool-footer">已选择 {selectedFiles.length} 项，合计 {formatSize(selectedSize)}</div>
+      <div className="tool-footer">已选择 {selectedFiles.length} 项，合计 {formatSize(selectedSize)}；右键可打开文件路径</div>
+      {contextMenu}
     </div>
   );
 }
@@ -200,6 +203,7 @@ export function LargeFilesPage() {
 
 export function DuplicatesPage() {
   const { cleanupMode } = useAppStore();
+  const { openMenu, contextMenu } = usePathContextMenu();
   const [analysis, setAnalysis] = useState<DuplicateAnalysis | null>(null);
   const [pathsText, setPathsText] = useState('');
   const [category, setCategory] = useState<'all' | FileToolCategory>('all');
@@ -289,7 +293,7 @@ export function DuplicatesPage() {
                 const next = new Set(selected);
                 if (next.has(file.id)) next.delete(file.id); else next.add(file.id);
                 setSelected(next);
-              }}>
+              }} onContextMenu={event => openMenu(event, [file.path])}>
                 <span>{selected.has(file.id) ? <CheckSquare size={16} /> : <Square size={16} />}</span>
                 <span className="path-cell" title={file.path}>{file.name}<small>{file.path}</small></span>
                 <span className="size-cell">{formatSize(file.size)}</span>
@@ -300,7 +304,8 @@ export function DuplicatesPage() {
           </div>
         ))}
       </div>
-      <div className="tool-footer">已选择 {selectedFiles.length} 项，合计 {formatSize(selectedSize)}</div>
+      <div className="tool-footer">已选择 {selectedFiles.length} 项，合计 {formatSize(selectedSize)}；右键可打开文件路径</div>
+      {contextMenu}
     </div>
   );
 }
@@ -309,6 +314,7 @@ export function DuplicatesPage() {
 
 export function MessengerPage({ kind }: { kind: MessengerKind }) {
   const { cleanupMode } = useAppStore();
+  const { openMenu, contextMenu } = usePathContextMenu();
   const [analysis, setAnalysis] = useState<MessengerAnalysis | null>(null);
   const [category, setCategory] = useState<MessengerCategory | 'all'>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -409,7 +415,7 @@ export function MessengerPage({ kind }: { kind: MessengerKind }) {
                   const next = new Set(selected);
                   if (next.has(file.id)) next.delete(file.id); else next.add(file.id);
                   setSelected(next);
-                }}>
+                }} onContextMenu={event => openMenu(event, [file.path])}>
                   <span className="thumb-icon">
                     {file.category === 'chat_image' ? <Image size={24} /> : file.category === 'chat_video' ? <Video size={24} /> : <FileText size={24} />}
                   </span>
@@ -422,7 +428,8 @@ export function MessengerPage({ kind }: { kind: MessengerKind }) {
           </section>
         ))}
       </div>
-      <div className="tool-footer">已选择 {selectedFiles.length} 项，合计 {formatSize(selectedSize)}</div>
+      <div className="tool-footer">已选择 {selectedFiles.length} 项，合计 {formatSize(selectedSize)}；右键可打开文件路径</div>
+      {contextMenu}
     </div>
   );
 }
@@ -431,6 +438,7 @@ export function MessengerPage({ kind }: { kind: MessengerKind }) {
 
 export function PrivacyPage() {
   const { cleanupMode } = useAppStore();
+  const { openMenu, contextMenu } = usePathContextMenu();
   const [analysis, setAnalysis] = useState<PrivacyAnalysis | null>(null);
   const [category, setCategory] = useState<'all' | PrivacyCategoryId>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -502,7 +510,7 @@ export function PrivacyPage() {
               const next = new Set(selected);
               if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
               setSelected(next);
-            }}>
+            }} onContextMenu={event => openMenu(event, [item.path])}>
               <span>{selected.has(item.id) ? <CheckSquare size={16} /> : <Square size={16} />}</span>
               <div>
                 <strong>{item.title}</strong>
@@ -513,7 +521,8 @@ export function PrivacyPage() {
           ))}
         </section>
       </div>
-      <div className="tool-footer">已选择 {selectedItems.length} 项，合计 {formatSize(selectedSize)}</div>
+      <div className="tool-footer">已选择 {selectedItems.length} 项，合计 {formatSize(selectedSize)}；右键可打开文件路径</div>
+      {contextMenu}
     </div>
   );
 }
@@ -610,6 +619,7 @@ export function FragmentsPage() {
 // ─── 文件粉碎 ───
 
 export function ShredderPage() {
+  const { openMenu, contextMenu } = usePathContextMenu();
   const [state, setState] = useState<ShredderState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -692,7 +702,7 @@ export function ShredderPage() {
           <span /><span>文件名称</span><span>原路径</span><span>修改日期</span><span>操作</span>
         </div>
         {(state?.files ?? []).map(file => (
-          <div key={file.id} className={`tool-row shredder-row ${selected.has(file.id) ? 'selected' : ''}`}>
+          <div key={file.id} className={`tool-row shredder-row ${selected.has(file.id) ? 'selected' : ''}`} onContextMenu={event => openMenu(event, [file.path])}>
             <span onClick={() => {
               const next = new Set(selected);
               if (next.has(file.id)) next.delete(file.id); else next.add(file.id);
@@ -717,7 +727,8 @@ export function ShredderPage() {
         ))}
         {(state?.history.length ?? 0) === 0 && <div className="history-empty">暂无粉碎历史</div>}
       </div>
-      <div className="tool-footer">已选择 {selected.size} 项 · 待粉碎 {state?.files.length ?? 0} 项</div>
+      <div className="tool-footer">已选择 {selected.size} 项 · 待粉碎 {state?.files.length ?? 0} 项；右键可打开文件路径</div>
+      {contextMenu}
     </div>
   );
 }
