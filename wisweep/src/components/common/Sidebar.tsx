@@ -29,7 +29,7 @@ export function Sidebar() {
     { id: 'wechat' as const, label: '微信专清', icon: MessageSquare },
     { id: 'qq' as const, label: 'QQ专清', icon: MessageSquare },
     { id: 'shredder' as const, label: '文件粉碎', icon: Eraser },
-    { id: 'scan' as const, label: '开始扫描', icon: Scan },
+    { id: 'scan' as const, label: '自定义扫描', icon: Scan },
     { id: 'result' as const, label: '扫描结果', icon: FileText, badge: candidateCount },
     { id: 'empty-folders' as const, label: '空文件夹', icon: FolderOpen, badge: emptyFolderCount },
     { id: 'history' as const, label: '清理历史', icon: History },

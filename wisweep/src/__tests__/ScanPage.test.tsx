@@ -43,15 +43,15 @@ vi.mock("../utils/format", () => ({
 }));
 
 describe("ScanPage - 响应式布局", () => {
-  it("当页面渲染时，应该显示开始扫描的标题", () => {
+  it("当页面渲染时，应该显示自定义扫描的标题", () => {
     render(<ScanPage />);
     
-    // 标题和按钮都包含"开始扫描"文本
-    const elements = screen.getAllByText("开始扫描");
+    // 标题和按钮都包含"自定义扫描"文本
+    const elements = screen.getAllByText("自定义扫描");
     expect(elements.length).toBeGreaterThanOrEqual(2);
     
     // 验证标题存在
-    expect(screen.getByRole("heading", { name: "开始扫描" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "自定义扫描" })).toBeInTheDocument();
     expect(screen.getByText("选择要扫描的文件夹，智能识别可清理的文件")).toBeInTheDocument();
   });
 
@@ -72,10 +72,10 @@ describe("ScanPage - 响应式布局", () => {
     expect(screen.getByText("最小文件大小:")).toBeInTheDocument();
   });
 
-  it("当页面渲染时，应该显示开始扫描按钮", () => {
+  it("当页面渲染时，应该显示自定义扫描按钮", () => {
     render(<ScanPage />);
     
-    const button = screen.getByRole("button", { name: "开始扫描" });
+    const button = screen.getByRole("button", { name: "自定义扫描" });
     expect(button).toBeInTheDocument();
     expect(button).toHaveClass("btn-primary");
     expect(button).toHaveClass("btn-large");

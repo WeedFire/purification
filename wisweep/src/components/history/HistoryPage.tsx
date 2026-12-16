@@ -84,7 +84,7 @@ export function HistoryPage() {
         <div className="empty-state">
           <History size={64} />
           <h3>暂无扫描历史</h3>
-          <p>开始扫描后，历史记录将显示在这里</p>
+          <p>自定义扫描后，历史记录将显示在这里</p>
         </div>
       </div>
     );

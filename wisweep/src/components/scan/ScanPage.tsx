@@ -71,7 +71,7 @@ export function ScanPage() {
   return (
     <div className="scan-page">
       <div className="page-header">
-        <h2>开始扫描</h2>
+        <h2>自定义扫描</h2>
         <p>选择要扫描的文件夹，智能识别可清理的文件</p>
       </div>
       
@@ -214,7 +214,7 @@ export function ScanPage() {
         </div>
       )}
       
-      {/* 开始扫描按钮 */}
+      {/* 自定义扫描按钮 */}
       {!isScanning && (
         <div className="action-section">
           <button
@@ -223,7 +223,7 @@ export function ScanPage() {
             disabled={!pathInput.trim()}
           >
             <Play size={20} />
-            开始扫描
+            自定义扫描
           </button>
         </div>
       )}

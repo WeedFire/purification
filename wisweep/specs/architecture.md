@@ -152,7 +152,7 @@
 ```
 App
 ├── Sidebar                    [导航] 
-│   ├── NavItem: 开始扫描
+│   ├── NavItem: 自定义扫描
 │   ├── NavItem: 扫描结果 (badge)
 │   ├── NavItem: 空文件夹 (badge)
 │   ├── NavItem: 清理历史

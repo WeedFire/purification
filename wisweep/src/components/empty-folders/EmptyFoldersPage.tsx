@@ -65,7 +65,7 @@ export function EmptyFoldersPage() {
           <h3>暂无空文件夹</h3>
           <p>请先扫描路径，系统会自动检测空文件夹</p>
           <button className="btn btn-primary" onClick={() => setActiveTab('scan')}>
-            开始扫描
+            自定义扫描
           </button>
         </div>
       </div>

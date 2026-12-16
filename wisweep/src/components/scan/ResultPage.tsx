@@ -146,7 +146,7 @@ export function ResultPage({ onStartCleanup }: ResultPageProps) {
           <h3>暂无扫描结果</h3>
           <p>请先选择路径进行扫描</p>
           <button className="btn btn-primary" onClick={() => setActiveTab('scan')}>
-            开始扫描
+            自定义扫描
           </button>
         </div>
       </div>
